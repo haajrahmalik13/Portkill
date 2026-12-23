@@ -286,7 +286,9 @@ free_port() {
         printf '  %s %s\n' "${BOLD}${name:-?}${RESET}" "${DIM}(PID $pid)${RESET}"
         [ -n "$dir" ] && printf '    folder:   %s\n' "$dir"
         [ -n "$up" ]  && printf '    running:  %s\n' "$up"
-        printf '    user:     %s\n' "${user:-?}"
+        # only worth showing when it's someone else's (e.g. root): that's
+        # when you'd need sudo to kill it
+        [ "$user" != "$(id -un)" ] && printf '    user:     %s\n' "${user:-?}"
         printf '    command:  %s\n\n' "$(shorten "$(proc_cmd "$pid")")"
 
         if is_docker "$name"; then

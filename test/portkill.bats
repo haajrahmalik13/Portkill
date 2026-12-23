@@ -195,3 +195,10 @@ start_server() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"gui/portkill_gui.py"* ]]
 }
+
+@test "doesn't show the owner of your own processes" {
+    port=$(free_port)
+    start_server "$port"
+    run bash -c "echo n | '$PORTKILL' $port"
+    [[ "$output" != *"user:"* ]]
+}

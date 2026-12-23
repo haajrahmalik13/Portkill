@@ -6,9 +6,7 @@ Find out what's using a port, and free it.
 
 "Port 3000 is already in use", but *which* of your five node apps is it? `portkill` shows you the program, **the project folder it's running from**, and how long it's been up. It shuts it down cleanly once you say yes.
 
-<!-- Record with `vhs demo.tape`, then uncomment:
-![portkill demo](demo.gif)
--->
+![portkill freeing port 3000](demo.gif)
 
 ```
 $ portkill 3000
@@ -17,7 +15,6 @@ port 3000: 1 process(es) listening
   node (PID 48213)
     folder:   ~/projects/my-shop
     running:  2h 14m
-    user:     you
     command:  node server.js
 
 Kill 1 process(es) on port 3000? [y/N] y
@@ -26,7 +23,7 @@ port 3000 is free
 
 ## Features
 
-- **Tells you which app it is.** It shows the project folder and uptime, not just a PID, so you don't kill the wrong `node`.
+- **Tells you which app it is.** It shows the project folder and uptime, not just a PID, so you don't kill the wrong `node`. If the process belongs to another user (like `root`), it says so.
 - **Docker-aware.** If a container holds the port, it offers to `docker stop` that container instead of killing Docker (which would stop every container).
 - **Shuts down cleanly.** It sends SIGTERM first and only uses SIGKILL if the process won't stop. `--force` skips straight to SIGKILL.
 - **Only kills the server.** It targets processes *listening* on the port, so your browser tab connected to it survives.
