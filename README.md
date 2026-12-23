@@ -1,6 +1,6 @@
 # portkill
 
-[![CI](https://github.com/<your-username>/portkill/actions/workflows/ci.yml/badge.svg)](https://github.com/<your-username>/portkill/actions/workflows/ci.yml)
+[![CI](https://github.com/haajrahmalik13/portkill/actions/workflows/ci.yml/badge.svg)](https://github.com/haajrahmalik13/portkill/actions/workflows/ci.yml)
 
 Find out what's using a port, and free it.
 
@@ -39,7 +39,7 @@ port 3000 is free
 ## Install
 
 ```bash
-git clone https://github.com/<your-username>/portkill.git
+git clone https://github.com/haajrahmalik13/portkill.git
 cd portkill
 sudo make install          # installs to /usr/local/bin/portkill
 ```
