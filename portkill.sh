@@ -101,4 +101,4 @@ if [ -z "$(lsof -t -iTCP:"$port" -sTCP:LISTEN)" ]; then
 else
     echo "port $port is still in use"
     exit 1
-fis
+fi
