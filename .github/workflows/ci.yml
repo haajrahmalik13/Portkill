@@ -31,9 +31,16 @@ jobs:
           set -o pipefail
           status=0
           bats --print-output-on-failure test 2>&1 | tee test.log || status=$?
-          # show each failing test as an annotation on the run summary
-          grep '^not ok' test.log | while IFS= read -r line; do
-            echo "::error title=${{ matrix.os }}::$line"
-          done
-          grep -A12 '^not ok' test.log | tr '\n' ' ' | cut -c1-900 | sed 's/^/::error title=details::/' || true
+          # show failing tests as annotations on the run summary
+          # (grep finds nothing when every test passes, so ignore its status)
+          if [ "$status" -ne 0 ]; then
+            grep '^not ok' test.log | while IFS= read -r line; do
+              echo "::error title=${{ matrix.os }}::$line"
+            done || true
+            grep -m1 -A25 '^not ok' test.log | tr '\n' ' ' | cut -c1-1800 \
+              | sed 's/^/::error title=first failure::/' || true
+          fi
           exit "$status"
+
+      - name: Test GUI core (Python)
+        run: python3 -m unittest discover -s test -p 'test_*.py'

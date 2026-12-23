@@ -30,15 +30,22 @@ free_port() {
 
 # Start a web server on port $1 (from folder $2, if given) and wait until it listens.
 start_server() {
+    local log="$BATS_TEST_TMPDIR/server-$1.log" pid
     (cd "${2:-$BATS_TEST_TMPDIR}" && exec python3 -m http.server "$1" --bind 127.0.0.1) \
-        >/dev/null 2>&1 3>&- &
-    SERVER_PIDS="$SERVER_PIDS $!"
-    disown "$!" 2>/dev/null || true
+        >"$log" 2>&1 3>&- &
+    pid=$!
+    SERVER_PIDS="$SERVER_PIDS $pid"
+    disown "$pid" 2>/dev/null || true
     for _ in $(seq 100); do  # up to 10s: a cold Python start can be slow
         listening_on "$1" && return 0
         sleep 0.1
     done
-    echo "server on port $1 never started" >&2
+    {
+        echo "server on port $1 never started"
+        echo "--- server output:"; cat "$log"
+        echo "--- server process:"; ps -p "$pid" -o pid=,stat=,command= || echo "(not running)"
+        echo "--- lsof on port $1:"; lsof -nP -iTCP:"$1" || echo "(nothing)"
+    } >&2
     return 1
 }
 
