@@ -26,4 +26,14 @@ jobs:
         run: make lint
 
       - name: Test
-        run: make test
+        shell: bash
+        run: |
+          set -o pipefail
+          status=0
+          bats --print-output-on-failure test 2>&1 | tee test.log || status=$?
+          # show each failing test as an annotation on the run summary
+          grep '^not ok' test.log | while IFS= read -r line; do
+            echo "::error title=${{ matrix.os }}::$line"
+          done
+          grep -A12 '^not ok' test.log | tr '\n' ' ' | cut -c1-900 | sed 's/^/::error title=details::/' || true
+          exit "$status"
