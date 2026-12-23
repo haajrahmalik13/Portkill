@@ -173,7 +173,7 @@ make check                           # lint + tests
 ```
 
 - `make lint` runs [ShellCheck](https://www.shellcheck.net/) on the script.
-- `make test` runs the [bats](https://github.com/bats-core/bats-core) test suite in `test/`, then the Python tests for the GUI's core. The tests start real Python web servers on random ports and kill them.
+- `make test` runs the [bats](https://github.com/bats-core/bats-core) test suite in `test/`, then the Python tests for the GUI's core. The tests start small listeners (`test/listen.py`) on random ports and kill them.
 - CI runs both on macOS and Ubuntu on every push.
 - The demo GIF is recorded with [vhs](https://github.com/charmbracelet/vhs): `vhs demo.tape`
 

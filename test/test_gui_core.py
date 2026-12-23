@@ -65,7 +65,7 @@ class PortkillTests(unittest.TestCase):
     def start_server(self, folder):
         port = free_random_port()
         self.server = subprocess.Popen(
-            [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"],
+            [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "listen.py"), str(port)],
             cwd=folder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):  # up to 10s: a cold Python start can be slow
             if not port_is_free(port):

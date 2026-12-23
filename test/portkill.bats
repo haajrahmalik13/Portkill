@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 #
 # Tests for portkill. Run with: make test   (or: bats test)
-# Each test that needs something listening starts a small Python web server.
+# Each test that needs something listening starts test/listen.py on a random port.
 
 PORTKILL="$BATS_TEST_DIRNAME/../portkill"
 
@@ -28,10 +28,10 @@ free_port() {
     done
 }
 
-# Start a web server on port $1 (from folder $2, if given) and wait until it listens.
+# Start a test server on port $1 (from folder $2, if given) and wait until it listens.
 start_server() {
     local log="$BATS_TEST_TMPDIR/server-$1.log" pid
-    (cd "${2:-$BATS_TEST_TMPDIR}" && exec python3 -m http.server "$1" --bind 127.0.0.1) \
+    (cd "${2:-$BATS_TEST_TMPDIR}" && exec python3 "$BATS_TEST_DIRNAME/listen.py" "$1") \
         >"$log" 2>&1 3>&- &
     pid=$!
     SERVER_PIDS="$SERVER_PIDS $pid"
