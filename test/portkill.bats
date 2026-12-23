@@ -34,7 +34,7 @@ start_server() {
         >/dev/null 2>&1 3>&- &
     SERVER_PIDS="$SERVER_PIDS $!"
     disown "$!" 2>/dev/null || true
-    for _ in $(seq 50); do
+    for _ in $(seq 100); do  # up to 10s: a cold Python start can be slow
         listening_on "$1" && return 0
         sleep 0.1
     done
@@ -168,4 +168,12 @@ start_server() {
     [ "$status" -eq 0 ]
     [[ "$output" == *":$port  "*"menu-app"* ]]
     [[ "$output" == *"param1=kill param2=$port "* ]]
+}
+
+@test "combined short flags work (-yf)" {
+    port=$(free_port)
+    start_server "$port"
+    run "$PORTKILL" -yf "$port"
+    [ "$status" -eq 0 ]
+    ! listening_on "$port"
 }

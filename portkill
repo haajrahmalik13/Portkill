@@ -390,6 +390,14 @@ while [ $# -gt 0 ]; do
         -l|--list)    list=1 ;;
         --plain)      plain=1 ;;
         --)           shift; ports="$ports $*"; break ;;
+        -[!-]?*)
+            # combined short flags: -yf → -y -f
+            flags=${1#-}
+            shift
+            # shellcheck disable=SC2046  # splitting into separate flags on purpose
+            set -- $(printf '%s' "$flags" | sed 's/./-& /g') "$@"
+            continue
+            ;;
         -*)
             err "unknown option: $1"
             echo "Run 'portkill --help' for usage." >&2

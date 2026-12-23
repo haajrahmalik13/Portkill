@@ -58,8 +58,16 @@ if [ "${1:-}" = "kill" ] || [ "${1:-}" = "force" ]; then
     else
         result=$(NO_COLOR=1 "$portkill" --yes "$2" 2>&1)
     fi
-    # the last line is the verdict: "port 3000 is free" / "... still in use"
-    notify "$(printf '%s\n' "$result" | tail -n 1 | sed 's/^portkill: //')"
+    case "$result" in
+        *"couldn't kill"*)
+            # the process belongs to another user or the system
+            notify "Port $2 needs admin rights. In a terminal, run: sudo portkill $2"
+            ;;
+        *)
+            # the last line is the verdict: "port 3000 is free" / "... still in use"
+            notify "$(printf '%s\n' "$result" | tail -n 1 | sed 's/^portkill: //')"
+            ;;
+    esac
     exit 0
 fi
 

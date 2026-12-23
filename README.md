@@ -6,7 +6,9 @@ Find out what's using a port, and free it.
 
 "Port 3000 is already in use", but *which* of your five node apps is it? `portkill` shows you the program, **the project folder it's running from**, and how long it's been up. It shuts it down cleanly once you say yes.
 
+<!-- Record with `vhs demo.tape`, then uncomment:
 ![portkill demo](demo.gif)
+-->
 
 ```
 $ portkill 3000
