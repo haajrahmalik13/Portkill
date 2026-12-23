@@ -138,6 +138,25 @@ It also works with [xbar](https://xbarapp.com). Link it into xbar's plugin folde
 
 The plugin is a thin layer over the CLI: it builds the menu from `portkill --list --plain` and kills with `portkill --yes <port>`. It finds `portkill` next to itself in this repo, or on your PATH if you ran `make install`.
 
+## Desktop app (Tkinter)
+
+A window for people who'd rather click than type. It works on macOS, Linux and Windows (with WSL or Git Bash).
+
+```bash
+make gui                   # or: python3 gui/portkill_gui.py
+```
+
+- A table of your dev servers with port, program, project folder, uptime and PID. Click a column heading to sort by it.
+- **Kill** or **Force kill** the selected row (or double-click it). It always asks first.
+- Type a port into the box and press **Free port**.
+- **Open in browser** and **Show folder** for the selected server.
+- Tick **Show system apps** to include system services and apps.
+- It refreshes every 5 seconds, and never freezes while it works.
+
+It needs Python 3.8+ with Tkinter (Tk 8.6). The python.org installer and `brew install python-tk` both include it. Apple's built-in `/usr/bin/python3` ships Tk 8.5, which misbehaves on recent macOS.
+
+Like the menu bar app, it's a thin layer over the CLI: `gui/portkill_core.py` runs `portkill --list --plain` and `portkill --yes <port>`, and `gui/portkill_gui.py` is the window.
+
 ## How it works
 
 1. Lists listening TCP sockets with `lsof -nP -iTCP -sTCP:LISTEN` (or `ss -tlnp`) and finds the PIDs on your port.
@@ -154,7 +173,7 @@ make check                           # lint + tests
 ```
 
 - `make lint` runs [ShellCheck](https://www.shellcheck.net/) on the script.
-- `make test` runs the [bats](https://github.com/bats-core/bats-core) test suite in `test/`. The tests start real Python web servers on random ports and kill them.
+- `make test` runs the [bats](https://github.com/bats-core/bats-core) test suite in `test/`, then the Python tests for the GUI's core. The tests start real Python web servers on random ports and kill them.
 - CI runs both on macOS and Ubuntu on every push.
 - The demo GIF is recorded with [vhs](https://github.com/charmbracelet/vhs): `vhs demo.tape`
 
