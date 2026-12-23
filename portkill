@@ -1,0 +1,410 @@
+#!/usr/bin/env bash
+#
+# portkill - find out what's using a port, and free it.
+#
+# Run `portkill --help` for usage.
+
+set -u
+
+VERSION="1.0.0"
+
+# ---------- colors (only when printing to a terminal) ----------
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    RED=$'\033[31m'
+    GREEN=$'\033[32m'
+    YELLOW=$'\033[33m'
+    BOLD=$'\033[1m'
+    DIM=$'\033[2m'
+    RESET=$'\033[0m'
+else
+    RED="" GREEN="" YELLOW="" BOLD="" DIM="" RESET=""
+fi
+
+ok()   { printf '%s\n' "${GREEN}$*${RESET}"; }
+warn() { printf '%s\n' "${YELLOW}$*${RESET}" >&2; }
+err()  { printf '%s\n' "${RED}portkill: $*${RESET}" >&2; }
+
+usage() {
+    cat <<EOF
+portkill $VERSION - find out what's using a port, and free it
+
+Usage:
+  portkill <port>...         free one or more ports
+  portkill                   pick from a list of ports in use
+  portkill --list            show every port in use
+
+Options:
+  -l, --list      list every listening port and what's using it
+  -y, --yes       don't ask for confirmation
+  -f, --force     kill right away with SIGKILL (skip the clean shutdown)
+  -h, --help      show this help
+  -V, --version   show the version
+
+Exit codes:
+  0  every port asked for is free
+  1  a port is still in use (you said no, or the kill failed)
+  2  bad usage (unknown option or invalid port)
+
+Examples:
+  portkill 3000
+  portkill 3000 5173 8080
+  portkill -y 8000
+EOF
+}
+
+# ---------- finding what's listening ----------
+
+# Print "port pid" for every listening TCP port, one pair per line.
+# Uses lsof (macOS, most Linux), or ss on Linux systems without lsof.
+listening() {
+    if command -v lsof >/dev/null 2>&1; then
+        lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null |
+            awk 'NR > 1 { n = split($9, a, ":"); print a[n], $2 }'
+    else
+        ss -tlnp 2>/dev/null |
+            awk 'NR > 1 {
+                n = split($4, a, ":"); port = a[n]; s = $0
+                while (match(s, /pid=[0-9]+/)) {
+                    print port, substr(s, RSTART + 4, RLENGTH - 4)
+                    s = substr(s, RSTART + RLENGTH)
+                }
+            }'
+    fi | sort -k1,1n -k2,2n -u
+}
+
+# Print the PIDs listening on port $1, one per line.
+pids_on_port() {
+    listening | awk -v p="$1" '$1 == p { print $2 }'
+}
+
+# ---------- details about a process ----------
+
+proc_name() {
+    local comm
+    comm=$(ps -p "$1" -o comm= 2>/dev/null)
+    [ -n "$comm" ] && basename "$comm"
+}
+
+proc_user() { ps -p "$1" -o user= 2>/dev/null | tr -d ' '; }
+proc_cmd()  { ps -p "$1" -o command= 2>/dev/null; }
+
+# The folder the process was started from, e.g. ~/projects/my-shop.
+# This is what tells two "node" processes apart.
+proc_dir() {
+    local dir=""
+    if [ -d "/proc/$1" ]; then
+        dir=$(readlink "/proc/$1/cwd" 2>/dev/null)
+    elif command -v lsof >/dev/null 2>&1; then
+        dir=$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)
+    fi
+    case "$dir" in
+        "$HOME"*)
+            # shellcheck disable=SC2088  # a literal ~ is what we want to show
+            dir="~${dir#"$HOME"}"
+            ;;
+    esac
+    printf '%s' "$dir"
+}
+
+# How long the process has been running, e.g. "2h 14m".
+proc_uptime() {
+    local t d=0 h=0 m=0 s=0 a b c
+    t=$(ps -p "$1" -o etime= 2>/dev/null | tr -d ' ')
+    [ -z "$t" ] && return
+    # ps gives [[days-]hours:]minutes:seconds
+    case "$t" in
+        *-*) d=${t%%-*}; t=${t#*-} ;;
+    esac
+    IFS=: read -r a b c <<EOF
+$t
+EOF
+    if [ -n "$c" ]; then h=$a; m=$b; s=$c; else m=$a; s=$b; fi
+    d=$((10#$d)); h=$((10#$h)); m=$((10#$m)); s=$((10#$s))
+    if   [ "$d" -gt 0 ]; then echo "${d}d ${h}h"
+    elif [ "$h" -gt 0 ]; then echo "${h}h ${m}m"
+    elif [ "$m" -gt 0 ]; then echo "${m}m ${s}s"
+    else echo "${s}s"
+    fi
+}
+
+# Is the process still running? (A zombie counts as gone: it has exited
+# and is only waiting for its parent to notice.)
+alive() {
+    local state
+    state=$(ps -p "$1" -o stat= 2>/dev/null) || return 1
+    case "$state" in *Z*) return 1 ;; esac
+    return 0
+}
+
+# Wait up to 3 seconds for a process to exit.
+wait_gone() {
+    local i=0
+    while alive "$1"; do
+        [ "$i" -ge 30 ] && return 1
+        sleep 0.1
+        i=$((i + 1))
+    done
+    return 0
+}
+
+shorten() {
+    if [ "${#1}" -gt 100 ]; then
+        printf '%s...' "${1:0:97}"
+    else
+        printf '%s' "$1"
+    fi
+}
+
+# ---------- Docker ----------
+
+# When a container publishes a port, the process holding it on the host
+# is Docker itself. Killing that would take down every container.
+is_docker() {
+    case "$1" in
+        com.docker.*|docker-proxy|dockerd|vpnkit*) return 0 ;;
+    esac
+    return 1
+}
+
+docker_containers() {
+    command -v docker >/dev/null 2>&1 || return 0
+    docker ps --filter "publish=$1" --format '{{.Names}}' 2>/dev/null
+}
+
+# ---------- asking the user ----------
+
+confirm() {
+    local answer
+    [ "$yes" -eq 1 ] && return 0
+    read -r -p "$1 [y/N] " answer || return 1
+    case "$answer" in
+        y|Y|yes|YES) return 0 ;;
+    esac
+    return 1
+}
+
+confirm_hard() {
+    local answer
+    [ "$yes" -eq 1 ] && return 0
+    read -r -p "$1 Type 'yes' to continue: " answer || return 1
+    [ "$answer" = "yes" ]
+}
+
+# ---------- the commands ----------
+
+list_ports() {
+    local lines port pid
+    lines=$(listening)
+    if [ -z "$lines" ]; then
+        echo "no ports in use"
+        return 0
+    fi
+    printf '%s%-7s %-7s %-20s %-9s %s%s\n' "$BOLD" PORT PID PROGRAM UPTIME FOLDER "$RESET"
+    while read -r port pid; do
+        printf '%-7s %-7s %-20.20s %-9s %s\n' \
+            "$port" "$pid" "$(proc_name "$pid")" "$(proc_uptime "$pid")" "$(proc_dir "$pid")"
+    done <<EOF
+$lines
+EOF
+}
+
+# Show a numbered list and let the user pick a port. Sets $ports.
+pick_port() {
+    local lines i=0 choice port pid
+    lines=$(listening)
+    if [ -z "$lines" ]; then
+        echo "no ports in use"
+        exit 0
+    fi
+    echo "ports in use:"
+    echo
+    while read -r port pid; do
+        i=$((i + 1))
+        printf '  %s%3d)%s  %-6s %-20.20s %s\n' \
+            "$BOLD" "$i" "$RESET" "$port" "$(proc_name "$pid")" "$(proc_dir "$pid")"
+    done <<EOF
+$lines
+EOF
+    echo
+    read -r -p "Pick a number to free (Enter to quit): " choice || exit 1
+    [ -z "$choice" ] && exit 0
+    case "$choice" in
+        *[!0-9]*) err "not a number: $choice"; exit 2 ;;
+    esac
+    port=$(printf '%s\n' "$lines" | awk -v n="$choice" 'NR == n { print $1 }')
+    if [ -z "$port" ]; then
+        err "there's no number $choice in the list"
+        exit 2
+    fi
+    echo
+    ports="$port"
+}
+
+# Free one port. Returns 0 if the port ends up free, 1 if not.
+free_port() {
+    local port="$1" pids pid name user dir up count
+    local targets="" docker_held=0 sent="" sig containers
+
+    pids=$(pids_on_port "$port")
+    if [ -z "$pids" ]; then
+        ok "nothing running on port $port"
+        return 0
+    fi
+
+    # --- show what's there ---
+    count=$(printf '%s\n' "$pids" | wc -l | tr -d ' ')
+    printf '%s\n\n' "${BOLD}port $port${RESET}: $count process(es) listening"
+    for pid in $pids; do
+        name=$(proc_name "$pid")
+        user=$(proc_user "$pid")
+        dir=$(proc_dir "$pid")
+        up=$(proc_uptime "$pid")
+        printf '  %s %s\n' "${BOLD}${name:-?}${RESET}" "${DIM}(PID $pid)${RESET}"
+        [ -n "$dir" ] && printf '    folder:   %s\n' "$dir"
+        [ -n "$up" ]  && printf '    running:  %s\n' "$up"
+        printf '    user:     %s\n' "${user:-?}"
+        printf '    command:  %s\n\n' "$(shorten "$(proc_cmd "$pid")")"
+
+        if is_docker "$name"; then
+            docker_held=1
+        else
+            targets="$targets $pid"
+        fi
+    done
+
+    # --- safety checks ---
+    for pid in $targets; do
+        if [ "$pid" -le 1 ]; then
+            err "refusing to kill PID $pid: it's a core system process"
+            return 1
+        fi
+        if [ "$pid" -eq $$ ]; then
+            err "refusing to kill myself (PID $pid)"
+            return 1
+        fi
+        if [ "$(proc_user "$pid")" = "root" ]; then
+            warn "PID $pid is owned by root (a system process)."
+            if ! confirm_hard "Are you sure?"; then
+                echo "left port $port alone"
+                return 1
+            fi
+        fi
+    done
+
+    # --- Docker: stop the container, never Docker itself ---
+    if [ "$docker_held" -eq 1 ]; then
+        warn "Port $port is held by Docker. Killing Docker would stop every container."
+        containers=$(docker_containers "$port")
+        if [ -n "$containers" ]; then
+            # shellcheck disable=SC2086  # list of names, split on purpose
+            echo "container(s) using it:" $containers
+            if confirm "Stop the container(s) instead?"; then
+                # shellcheck disable=SC2086
+                docker stop $containers >/dev/null && ok "stopped container(s)"
+            fi
+        else
+            warn "Couldn't find the container. Find it with 'docker ps' and stop it with 'docker stop <name>'."
+        fi
+    fi
+
+    # --- kill the rest ---
+    if [ -n "$targets" ]; then
+        count=$(echo "$targets" | wc -w | tr -d ' ')
+        if ! confirm "Kill $count process(es) on port $port?"; then
+            echo "left port $port alone"
+            return 1
+        fi
+
+        if [ "$force" -eq 1 ]; then sig=KILL; else sig=TERM; fi
+        for pid in $targets; do
+            if kill -s "$sig" "$pid" 2>/dev/null; then
+                sent="$sent $pid"
+            else
+                warn "couldn't kill PID $pid (try: sudo portkill $port)"
+            fi
+        done
+
+        for pid in $sent; do
+            if ! wait_gone "$pid"; then
+                warn "PID $pid didn't stop, forcing it..."
+                kill -s KILL "$pid" 2>/dev/null
+                wait_gone "$pid"
+            fi
+        done
+    fi
+
+    # --- check the result ---
+    if [ -z "$(pids_on_port "$port")" ]; then
+        ok "port $port is free"
+        return 0
+    fi
+    err "port $port is still in use"
+    return 1
+}
+
+valid_port() {
+    case "$1" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 65535 ]
+}
+
+# ---------- main ----------
+
+yes=0
+force=0
+list=0
+ports=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help)    usage; exit 0 ;;
+        -V|--version) echo "portkill $VERSION"; exit 0 ;;
+        -y|--yes)     yes=1 ;;
+        -f|--force)   force=1 ;;
+        -l|--list)    list=1 ;;
+        --)           shift; ports="$ports $*"; break ;;
+        -*)
+            err "unknown option: $1"
+            echo "Run 'portkill --help' for usage." >&2
+            exit 2
+            ;;
+        *) ports="$ports $1" ;;
+    esac
+    shift
+done
+
+for port in $ports; do
+    if ! valid_port "$port"; then
+        err "'$port' isn't a valid port (use a number from 1 to 65535)"
+        exit 2
+    fi
+done
+
+if ! command -v lsof >/dev/null 2>&1 && ! command -v ss >/dev/null 2>&1; then
+    err "needs lsof or ss installed (try: sudo apt install lsof)"
+    exit 1
+fi
+
+if [ "$list" -eq 1 ]; then
+    list_ports
+    exit 0
+fi
+
+if [ -z "$ports" ]; then
+    if [ -t 0 ]; then
+        pick_port
+    else
+        usage >&2
+        exit 2
+    fi
+fi
+
+status=0
+first=1
+for port in $ports; do
+    [ "$first" -eq 1 ] || echo
+    first=0
+    free_port "$((10#$port))" || status=1
+done
+exit "$status"

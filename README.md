@@ -1,85 +1,126 @@
 # portkill
 
-A small bash script that frees up a port. It finds the processes listening on the port, shows you what they are, and kills them once you confirm.
+[![CI](https://github.com/<your-username>/portkill/actions/workflows/ci.yml/badge.svg)](https://github.com/<your-username>/portkill/actions/workflows/ci.yml)
 
-Handy for the classic "port 3000 is already in use" error.
+Find out what's using a port, and free it.
 
-## Requirements
+"Port 3000 is already in use", but *which* of your five node apps is it? `portkill` shows you the program, **the project folder it's running from**, and how long it's been up. It shuts it down cleanly once you say yes.
 
-- macOS or Linux
-- `bash`
-- `lsof` (comes with macOS; on Linux install it with your package manager, e.g. `sudo apt install lsof`)
-
-## Install
-
-```bash
-git clone <your-repo-url>
-cd portkill
-chmod +x portkill.sh
-```
-
-## Usage
-
-```bash
-./portkill.sh 3000      # free port 3000
-./portkill.sh           # asks which port to free
-./portkill.sh --list    # show every port in use
-```
-
-### Freeing a port
+![portkill demo](demo.gif)
 
 ```
-$ ./portkill.sh 3000
-found 1 process(es) on port 3000:
+$ portkill 3000
+port 3000: 1 process(es) listening
 
-  PID:     12345
-  Program: node
-  User:    you
-  Command: node server.js
+  node (PID 48213)
+    folder:   ~/projects/my-shop
+    running:  2h 14m
+    user:     you
+    command:  node server.js
 
-Kill them? (y/n) y
+Kill 1 process(es) on port 3000? [y/N] y
 port 3000 is free
-```
-
-Answer anything other than `y` and nothing is killed.
-
-### Listing ports in use
-
-```
-$ ./portkill.sh --list
-ports in use:
-COMMAND   PID  USER   FD   TYPE  DEVICE  SIZE/OFF  NODE  NAME
-node    12345  you    23u  IPv6  0x...        0t0   TCP  *:3000 (LISTEN)
-Python  23456  you     4u  IPv4  0x...        0t0   TCP  127.0.0.1:8000 (LISTEN)
 ```
 
 ## Features
 
-- **Port as an argument or a prompt.** Pass the port on the command line, or run it with no arguments and it asks.
-- **Input checking.** Anything that isn't a number is rejected.
-- **Only kills the server.** It targets processes *listening* on the port, so a browser or other client that's just connected to it is left alone.
-- **Handles several processes on one port.** Each is shown and killed separately.
-- **Shows what you're killing.** The program name, owner, and full command, not just a PID.
-- **Safety checks:**
-  - refuses to kill PID 1 (the core system process)
-  - refuses to kill itself
-  - asks you to type `yes` before killing anything owned by `root`
-- **Clean shutdown first.** It sends a normal `kill` (SIGTERM), waits a second, and only force-kills (`kill -9`, SIGKILL) whatever is still running.
-- **Checks the result.** It looks at the port again before telling you it's free.
+- **Tells you which app it is.** It shows the project folder and uptime, not just a PID, so you don't kill the wrong `node`.
+- **Docker-aware.** If a container holds the port, it offers to `docker stop` that container instead of killing Docker (which would stop every container).
+- **Shuts down cleanly.** It sends SIGTERM first and only uses SIGKILL if the process won't stop. `--force` skips straight to SIGKILL.
+- **Only kills the server.** It targets processes *listening* on the port, so your browser tab connected to it survives.
+- **Several ports at once:** `portkill 3000 5173 8080`
+- **Interactive picker.** Run `portkill` with no port to pick from a numbered list.
+- **Script-friendly.** `--yes` skips prompts, and exit codes tell you whether the port ended up free.
+- **Safe.** It refuses to kill PID 1 or itself, and asks you to type `yes` before killing a root-owned process.
+- **macOS and Linux.** It uses `lsof`, and falls back to `ss` on Linux systems without it.
+
+## Install
+
+```bash
+git clone https://github.com/<your-username>/portkill.git
+cd portkill
+sudo make install          # installs to /usr/local/bin/portkill
+```
+
+To install somewhere else, set `PREFIX`, for example `make install PREFIX=~/.local` (make sure `~/.local/bin` is on your PATH).
+
+To remove it: `sudo make uninstall`
+
+**Requirements:** bash, plus `lsof` (built into macOS; `sudo apt install lsof` on Debian/Ubuntu) or `ss`.
+
+## Usage
+
+```bash
+portkill 3000              # free port 3000
+portkill 3000 5173 8080    # free several ports
+portkill                   # pick from a list of ports in use
+portkill --list            # show every port in use
+portkill -y 3000           # don't ask for confirmation
+portkill -f 3000           # kill right away with SIGKILL
+```
+
+### Options
+
+| Option | What it does |
+|--------|--------------|
+| `-l`, `--list` | list every listening port, with program, uptime, and folder |
+| `-y`, `--yes` | don't ask for confirmation |
+| `-f`, `--force` | skip the clean shutdown and kill with SIGKILL |
+| `-h`, `--help` | show help |
+| `-V`, `--version` | show the version |
+
+### Listing ports
+
+```
+$ portkill --list
+PORT    PID     PROGRAM              UPTIME    FOLDER
+3000    48213   node                 2h 14m    ~/projects/my-shop
+5173    48990   node                 35m 2s    ~/projects/dashboard
+8000    51022   Python               4m 10s    ~/code/api
+```
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | every port asked for is free |
+| `1` | a port is still in use (you said no, or the kill failed) |
+| `2` | bad usage (unknown option or invalid port) |
+
+So you can use it in scripts, for example to clear a port before starting a dev server:
+
+```bash
+portkill -y 3000 && npm run dev
+```
+
+### Root-owned processes
+
+To kill processes owned by another user or the system, run it with `sudo`:
+
+```bash
+sudo portkill 80
+```
 
 ## How it works
 
-1. Finds the PIDs listening on the port with `lsof -t -iTCP:<port> -sTCP:LISTEN`.
-2. Looks up each one's details with `ps`.
-3. Runs the safety checks and asks you to confirm.
-4. Sends SIGTERM to each process, waits a second, and sends SIGKILL to any that didn't stop.
+1. Lists listening TCP sockets with `lsof -nP -iTCP -sTCP:LISTEN` (or `ss -tlnp`) and finds the PIDs on your port.
+2. Looks up each process's name, owner, command, and uptime with `ps`, and its working folder with `lsof -d cwd` (or `/proc/<pid>/cwd` on Linux).
+3. Runs the safety checks, handles Docker separately, and asks you to confirm.
+4. Sends SIGTERM, waits up to 3 seconds, then sends SIGKILL to anything still running.
 5. Checks the port again and reports whether it's free.
 
-## Notes
+## Development
 
-- To kill processes owned by another user or the system, run it with `sudo`:
-  ```bash
-  sudo ./portkill.sh 3000
-  ```
-- Force-killing gives the program no chance to save its work, so the script only does it when a normal kill doesn't work.
-- Only TCP ports are checked.
+```bash
+brew install bats-core shellcheck    # or: sudo apt install bats shellcheck
+make check                           # lint + tests
+```
+
+- `make lint` runs [ShellCheck](https://www.shellcheck.net/) on the script.
+- `make test` runs the [bats](https://github.com/bats-core/bats-core) test suite in `test/`. The tests start real Python web servers on random ports and kill them.
+- CI runs both on macOS and Ubuntu on every push.
+- The demo GIF is recorded with [vhs](https://github.com/charmbracelet/vhs): `vhs demo.tape`
+
+## License
+
+[MIT](LICENSE)
