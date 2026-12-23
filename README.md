@@ -41,7 +41,7 @@ port 3000 is free
 ```bash
 git clone https://github.com/haajrahmalik13/portkill.git
 cd portkill
-sudo make install          # installs to /usr/local/bin/portkill
+sudo make install          # installs portkill and portkill-gui to /usr/local/bin
 ```
 
 To install somewhere else, set `PREFIX`, for example `make install PREFIX=~/.local` (make sure `~/.local/bin` is on your PATH).
@@ -143,8 +143,10 @@ The plugin is a thin layer over the CLI: it builds the menu from `portkill --lis
 A window for people who'd rather click than type. It works on macOS, Linux and Windows (with WSL or Git Bash).
 
 ```bash
-make gui                   # or: python3 gui/portkill_gui.py
+portkill-gui               # after make install (or ./portkill-gui from the repo)
 ```
+
+It opens in the background, so your terminal stays free. It picks a Python with a good Tkinter by itself. To choose one, set `PORTKILL_PYTHON=/path/to/python3`. `portkill-gui --check` shows which Python and files it will use.
 
 - A table of your dev servers with port, program, project folder, uptime and PID. Click a column heading to sort by it.
 - **Kill** or **Force kill** the selected row (or double-click it). It always asks first.
@@ -155,7 +157,7 @@ make gui                   # or: python3 gui/portkill_gui.py
 
 It needs Python 3.8+ with Tkinter (Tk 8.6). The python.org installer and `brew install python-tk` both include it. Apple's built-in `/usr/bin/python3` ships Tk 8.5, which misbehaves on recent macOS.
 
-Like the menu bar app, it's a thin layer over the CLI: `gui/portkill_core.py` runs `portkill --list --plain` and `portkill --yes <port>`, and `gui/portkill_gui.py` is the window.
+Like the menu bar app, it's a thin layer over the CLI: `gui/portkill_core.py` runs `portkill --list --plain` and `portkill --yes <port>`, `gui/portkill_gui.py` is the window, and `portkill-gui` is the launcher.
 
 ## How it works
 

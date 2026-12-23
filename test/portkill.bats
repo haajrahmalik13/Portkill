@@ -184,3 +184,14 @@ start_server() {
     [ "$status" -eq 0 ]
     ! listening_on "$port"
 }
+
+# ---------- desktop app launcher ----------
+
+@test "portkill-gui --check finds the window code and a Python" {
+    run "$BATS_TEST_DIRNAME/../portkill-gui" --check
+    if [ "$status" -ne 0 ] && [[ "$output" == *"Tkinter"* ]]; then
+        skip "no Python with Tkinter on this machine"
+    fi
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"gui/portkill_gui.py"* ]]
+}

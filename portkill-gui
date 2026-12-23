@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+#
+# portkill-gui - open the portkill desktop window.
+#
+# Finds the window code (next to this script in the repo, or where
+# `make install` put it) and a Python whose Tkinter uses Tk 8.6 or newer.
+# Apple's built-in /usr/bin/python3 ships Tk 8.5, which misbehaves on
+# recent macOS, so it is only used if it's all there is.
+#
+#   portkill-gui           open the window (your terminal stays free)
+#   portkill-gui --check   print which Python and files it would use
+
+set -u
+
+# ---------- where is this script? (it may be a symlink) ----------
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+    target=$(readlink "$src")
+    case "$target" in
+        /*) src="$target" ;;
+        *)  src="$(dirname "$src")/$target" ;;
+    esac
+done
+here=$(cd "$(dirname "$src")" && pwd)
+
+# ---------- find the window code ----------
+gui=""
+for dir in "$here/gui" "$here/../share/portkill/gui"; do
+    if [ -f "$dir/portkill_gui.py" ]; then
+        gui="$(cd "$dir" && pwd)/portkill_gui.py"
+        break
+    fi
+done
+if [ -z "$gui" ]; then
+    echo "portkill-gui: can't find portkill_gui.py (reinstall with 'make install')" >&2
+    exit 1
+fi
+
+# ---------- find a Python with a good Tkinter ----------
+has_tk86() {
+    "$1" -c 'import sys, tkinter; sys.exit(0 if tkinter.TkVersion >= 8.6 else 1)' 2>/dev/null
+}
+
+python=""
+for candidate in "${PORTKILL_PYTHON:-}" python3 \
+        /usr/local/bin/python3 /opt/homebrew/bin/python3 \
+        /Library/Frameworks/Python.framework/Versions/Current/bin/python3; do
+    [ -n "$candidate" ] || continue
+    command -v "$candidate" >/dev/null 2>&1 || continue
+    if has_tk86 "$candidate"; then
+        python=$(command -v "$candidate")
+        break
+    fi
+done
+
+if [ -z "$python" ]; then
+    if command -v python3 >/dev/null 2>&1 && python3 -c 'import tkinter' 2>/dev/null; then
+        python=$(command -v python3)
+        echo "portkill-gui: only an old Tk was found, so the window may look odd." >&2
+        echo "  For a better one: brew install python-tk  (or the python.org installer)" >&2
+    else
+        echo "portkill-gui: needs Python 3 with Tkinter." >&2
+        echo "  macOS: brew install python-tk  (or the python.org installer)" >&2
+        echo "  Linux: sudo apt install python3-tk" >&2
+        exit 1
+    fi
+fi
+
+if [ "${1:-}" = "--check" ]; then
+    echo "python: $python"
+    echo "gui:    $gui"
+    exit 0
+fi
+
+# ---------- open the window in the background ----------
+log="${TMPDIR:-/tmp}/portkill-gui.log"
+nohup "$python" "$gui" >"$log" 2>&1 &
+pid=$!
+sleep 1.5
+
+# if it died straight away, show why instead of failing silently
+if ! kill -0 "$pid" 2>/dev/null; then
+    echo "portkill-gui: the window didn't open:" >&2
+    cat "$log" >&2
+    exit 1
+fi
+echo "portkill window opened"
