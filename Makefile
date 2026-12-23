@@ -15,6 +15,6 @@ test:
 	bats test
 
 lint:
-	shellcheck portkill
+	shellcheck portkill menubar/portkill.10s.sh
 
 check: lint test

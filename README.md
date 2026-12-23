@@ -64,6 +64,7 @@ portkill -f 3000           # kill right away with SIGKILL
 | Option | What it does |
 |--------|--------------|
 | `-l`, `--list` | list every listening port, with program, uptime, and folder |
+| `--plain` | with `--list`: tab-separated output for scripts (port, pid, program, uptime, folder) |
 | `-y`, `--yes` | don't ask for confirmation |
 | `-f`, `--force` | skip the clean shutdown and kill with SIGKILL |
 | `-h`, `--help` | show help |
@@ -100,6 +101,40 @@ To kill processes owned by another user or the system, run it with `sudo`:
 ```bash
 sudo portkill 80
 ```
+
+## Menu bar app (macOS)
+
+See your ports without opening a terminal. The menu bar shows how many dev servers are running. Click it to see each one, and kill it in one click.
+
+```
+⚡ 2
+───────────────────────────────
+Dev servers
+:3000  node — my-shop        ▸  Kill
+:8000  Python — api          ▸  Open in browser
+───────────────────────────────    Show folder in Finder
+Other apps & services (3)    ▸     PID 48213 · running 2h 14m
+───────────────────────────────
+Refresh
+```
+
+- **Dev servers** (anything started from a project folder) are listed first. System services and apps are tucked into their own submenu.
+- **Kill** frees the port and shows a notification with the result. Hold **⌥ Option** to turn it into **Force kill**.
+- **Open in browser** opens `http://localhost:<port>`, and **Show folder in Finder** opens the project folder.
+- It refreshes every 10 seconds.
+
+### Setup
+
+1. Install [SwiftBar](https://swiftbar.app) (free): `brew install --cask swiftbar`
+2. Open SwiftBar and choose a plugin folder when it asks, for example `~/SwiftBar`.
+3. Link the plugin into that folder:
+   ```bash
+   ln -s "$(pwd)/menubar/portkill.10s.sh" ~/SwiftBar/
+   ```
+
+It also works with [xbar](https://xbarapp.com). Link it into xbar's plugin folder instead.
+
+The plugin is a thin layer over the CLI: it builds the menu from `portkill --list --plain` and kills with `portkill --yes <port>`. It finds `portkill` next to itself in this repo, or on your PATH if you ran `make install`.
 
 ## How it works
 

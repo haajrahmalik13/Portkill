@@ -6,7 +6,7 @@
 
 set -u
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 
 # ---------- colors (only when printing to a terminal) ----------
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -35,6 +35,8 @@ Usage:
 
 Options:
   -l, --list      list every listening port and what's using it
+      --plain     with --list: tab-separated output for scripts
+                  (port, pid, program, uptime, folder)
   -y, --yes       don't ask for confirmation
   -f, --force     kill right away with SIGKILL (skip the clean shutdown)
   -h, --help      show this help
@@ -88,15 +90,20 @@ proc_name() {
 proc_user() { ps -p "$1" -o user= 2>/dev/null | tr -d ' '; }
 proc_cmd()  { ps -p "$1" -o command= 2>/dev/null; }
 
-# The folder the process was started from, e.g. ~/projects/my-shop.
+# The folder the process was started from, as a full path.
 # This is what tells two "node" processes apart.
-proc_dir() {
-    local dir=""
+proc_dir_full() {
     if [ -d "/proc/$1" ]; then
-        dir=$(readlink "/proc/$1/cwd" 2>/dev/null)
+        readlink "/proc/$1/cwd" 2>/dev/null
     elif command -v lsof >/dev/null 2>&1; then
-        dir=$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)
+        lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1
     fi
+}
+
+# The same folder, shortened for display: ~/projects/my-shop
+proc_dir() {
+    local dir
+    dir=$(proc_dir_full "$1")
     case "$dir" in
         "$HOME"*)
             # shellcheck disable=SC2088  # a literal ~ is what we want to show
@@ -195,6 +202,23 @@ confirm_hard() {
 list_ports() {
     local lines port pid
     lines=$(listening)
+
+    # --plain: tab-separated, no header, full paths, "-" for anything
+    # unknown. Meant for other programs (like the menu bar plugin) to read.
+    if [ "$plain" -eq 1 ]; then
+        [ -z "$lines" ] && return 0
+        local name up dir
+        while read -r port pid; do
+            name=$(proc_name "$pid")
+            up=$(proc_uptime "$pid")
+            dir=$(proc_dir_full "$pid")
+            printf '%s\t%s\t%s\t%s\t%s\n' "$port" "$pid" "${name:--}" "${up:--}" "${dir:--}"
+        done <<EOF
+$lines
+EOF
+        return 0
+    fi
+
     if [ -z "$lines" ]; then
         echo "no ports in use"
         return 0
@@ -354,6 +378,7 @@ valid_port() {
 yes=0
 force=0
 list=0
+plain=0
 ports=""
 
 while [ $# -gt 0 ]; do
@@ -363,6 +388,7 @@ while [ $# -gt 0 ]; do
         -y|--yes)     yes=1 ;;
         -f|--force)   force=1 ;;
         -l|--list)    list=1 ;;
+        --plain)      plain=1 ;;
         --)           shift; ports="$ports $*"; break ;;
         -*)
             err "unknown option: $1"

@@ -145,3 +145,27 @@ start_server() {
     [[ "$output" == *"PORT"* ]]
     [[ "$output" == *"$port"* ]]
 }
+
+@test "--list --plain prints tab-separated rows with the full folder" {
+    port=$(free_port)
+    mkdir -p "$BATS_TEST_TMPDIR/plain-app"
+    start_server "$port" "$BATS_TEST_TMPDIR/plain-app"
+    run "$PORTKILL" --list --plain
+    [ "$status" -eq 0 ]
+    row=$(printf '%s\n' "$output" | awk -F'\t' -v p="$port" '$1 == p')
+    [ -n "$row" ]
+    [ "$(printf '%s' "$row" | awk -F'\t' '{ print NF }')" -eq 5 ]
+    [[ "$row" == *"/plain-app" ]]
+}
+
+# ---------- menu bar plugin ----------
+
+@test "menu bar plugin lists a dev server with a Kill action" {
+    port=$(free_port)
+    mkdir -p "$BATS_TEST_TMPDIR/menu-app"
+    start_server "$port" "$BATS_TEST_TMPDIR/menu-app"
+    run "$BATS_TEST_DIRNAME/../menubar/portkill.10s.sh"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *":$port  "*"menu-app"* ]]
+    [[ "$output" == *"param1=kill param2=$port "* ]]
+}
